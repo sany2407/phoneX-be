@@ -4,6 +4,7 @@ import { authenticate } from '../../middleware/auth.middleware';
 import {
   registerController,
   loginController,
+  googleAuthController,
   refreshTokenController,
   logoutController,
   forgotPasswordController,
@@ -13,6 +14,7 @@ import {
 import {
   registerSchema,
   loginSchema,
+  googleAuthSchema,
   refreshTokenSchema,
   forgotPasswordSchema,
   resetPasswordSchema,
@@ -84,6 +86,40 @@ router.post('/register', validate(registerSchema), registerController);
  *         description: Invalid credentials
  */
 router.post('/login', validate(loginSchema), loginController);
+
+/**
+ * @swagger
+ * /auth/google:
+ *   post:
+ *     tags: [Auth]
+ *     summary: Sign in or register with Google
+ *     description: |
+ *       Accepts the ID token (JWT) returned by Google Identity Services and
+ *       returns the same token payload as /auth/login. Accounts are matched by
+ *       Google subject id first, then by verified email, so an existing
+ *       email/password account is linked rather than duplicated.
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [credential]
+ *             properties:
+ *               credential:
+ *                 type: string
+ *                 description: The `credential` value from the Google callback
+ *     responses:
+ *       200:
+ *         description: Signed in to an existing account
+ *       201:
+ *         description: New account created from the Google profile
+ *       401:
+ *         description: Invalid, expired or unverified Google credential
+ *       503:
+ *         description: Google sign-in is not configured on this server
+ */
+router.post('/google', validate(googleAuthSchema), googleAuthController);
 
 /**
  * @swagger

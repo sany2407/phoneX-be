@@ -1,9 +1,13 @@
 ﻿import crypto from 'crypto';
+import { OAuth2Client, type TokenPayload } from 'google-auth-library';
 import prisma from '../../config/database';
+import { env } from '../../config/env';
 import { hashPassword, comparePassword } from '../../utils/password';
 import { signAccessToken, signRefreshToken, verifyRefreshToken } from '../../utils/jwt';
 import { AppError } from '../../middleware/error.middleware';
-import { RegisterDto, LoginDto, AuthTokens } from './auth.types';
+import { RegisterDto, LoginDto, GoogleAuthDto, AuthTokens } from './auth.types';
+
+const googleClient = new OAuth2Client();
 
 async function generateTokens(userId: string, email: string, role: string): Promise<AuthTokens> {
   const accessToken = signAccessToken({ userId, email, role });
@@ -58,6 +62,14 @@ export async function login(dto: LoginDto) {
     throw new AppError('Invalid email or password', 401);
   }
 
+  // Google-created accounts have no password until they set one.
+  if (!user.passwordHash) {
+    throw new AppError(
+      'This account uses Google sign-in. Continue with Google, or use “Forgot password” to set a password.',
+      401
+    );
+  }
+
   const valid = await comparePassword(dto.password, user.passwordHash);
   if (!valid) {
     throw new AppError('Invalid email or password', 401);
@@ -74,6 +86,114 @@ export async function login(dto: LoginDto) {
     },
     ...tokens,
   };
+}
+
+/**
+ * Sign in (or register) with a Google ID token.
+ *
+ * The token's audience is checked against our client id, so only tokens minted
+ * for this app are accepted. Existing email/password accounts are linked on
+ * the first Google sign-in because Google has verified ownership of the same
+ * email — the password keeps working.
+ */
+export async function googleLogin(dto: GoogleAuthDto) {
+  const clientId = env.GOOGLE_CLIENT_ID;
+  if (!clientId) {
+    throw new AppError('Google sign-in is not configured', 503);
+  }
+
+  let payload: TokenPayload | undefined;
+  try {
+    const ticket = await googleClient.verifyIdToken({
+      idToken: dto.credential,
+      audience: clientId,
+    });
+    payload = ticket.getPayload();
+  } catch {
+    throw new AppError('Invalid or expired Google credential', 401);
+  }
+
+  if (!payload?.sub || !payload.email) {
+    throw new AppError('Google did not return an email address for this account', 401);
+  }
+  if (!payload.email_verified) {
+    throw new AppError('Your Google email address is not verified', 401);
+  }
+
+  const { user, isNewUser } = await findOrCreateGoogleUser({
+    sub: payload.sub,
+    email: payload.email,
+    name: payload.name,
+  });
+
+  if (!user.isActive) {
+    throw new AppError('This account has been deactivated. Please contact support.', 403);
+  }
+
+  const tokens = await generateTokens(user.id, user.email, user.role);
+  return {
+    user: {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      phone: user.phone,
+      role: user.role,
+    },
+    ...tokens,
+    isNewUser,
+  };
+}
+
+async function findOrCreateGoogleUser(payload: { sub: string; email: string; name?: string }) {
+  const email = payload.email.toLowerCase();
+  const fallbackName = email.split('@')[0];
+
+  const byGoogleId = await prisma.user.findUnique({ where: { googleId: payload.sub } });
+  if (byGoogleId) return { user: byGoogleId, isNewUser: false };
+
+  const byEmail = await prisma.user.findUnique({ where: { email } });
+  if (byEmail) {
+    if (!byEmail.isActive) {
+      throw new AppError('This account has been deactivated. Please contact support.', 403);
+    }
+    const linked = await prisma.user.update({
+      where: { id: byEmail.id },
+      data: { googleId: payload.sub },
+    });
+    return { user: linked, isNewUser: false };
+  }
+
+  try {
+    const created = await prisma.user.create({
+      data: {
+        name: payload.name?.trim() || fallbackName,
+        email,
+        googleId: payload.sub,
+        cart: { create: {} },
+        wishlist: { create: {} },
+      },
+    });
+    return { user: created, isNewUser: true };
+  } catch {
+    // Concurrent first sign-in: another request won the create race.
+    const existing = await prisma.user.findFirst({
+      where: { OR: [{ googleId: payload.sub }, { email }] },
+    });
+    if (!existing) {
+      throw new AppError('Could not sign in with Google. Please try again.', 500);
+    }
+    if (!existing.isActive) {
+      throw new AppError('This account has been deactivated. Please contact support.', 403);
+    }
+    if (!existing.googleId) {
+      const linked = await prisma.user.update({
+        where: { id: existing.id },
+        data: { googleId: payload.sub },
+      });
+      return { user: linked, isNewUser: false };
+    }
+    return { user: existing, isNewUser: false };
+  }
 }
 
 export async function refreshToken(token: string) {

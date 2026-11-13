@@ -15,6 +15,9 @@ const envSchema = z.object({
   RAZORPAY_KEY_SECRET: z.string().min(1, 'RAZORPAY_KEY_SECRET is required'),
   RAZORPAY_WEBHOOK_SECRET: z.string().min(1, 'RAZORPAY_WEBHOOK_SECRET is required'),
   CORS_ORIGIN: z.string().default('http://localhost:3000'),
+  // Google sign-in. Optional so the API still boots before it is configured;
+  // /auth/google returns 503 until a client id is supplied.
+  GOOGLE_CLIENT_ID: z.string().optional(),
   // Rate limiting — per client IP, per window.
   RATE_LIMIT_MAX: z.coerce.number().int().positive().default(200),
   RATE_LIMIT_WINDOW_MINUTES: z.coerce.number().positive().default(15),

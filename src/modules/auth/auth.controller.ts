@@ -20,6 +20,20 @@ export async function loginController(req: Request, res: Response, next: NextFun
   }
 }
 
+export async function googleAuthController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const result = await authService.googleLogin(req.body);
+    sendSuccess(
+      res,
+      result,
+      result.isNewUser ? 201 : 200,
+      result.isNewUser ? 'Account created successfully' : 'Login successful'
+    );
+  } catch (err) {
+    next(err);
+  }
+}
+
 export async function refreshTokenController(req: Request, res: Response, next: NextFunction) {
   try {
     const { refreshToken } = req.body;

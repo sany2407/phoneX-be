@@ -62,7 +62,10 @@ model User {
   name          String
   email         String   @unique
   phone         String?
-  passwordHash  String
+  /// Null for accounts created through Google sign-in until they set one.
+  passwordHash  String?
+  /// Google's stable subject id, set when the account is linked to Google.
+  googleId      String?  @unique
   role          Role     @default(CUSTOMER)
   isActive      Boolean  @default(true)
   resetToken    String?
