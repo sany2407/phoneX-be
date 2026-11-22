@@ -17,8 +17,13 @@ app.set('trust proxy', 1);
 
 // Security
 app.use(helmet());
+// CORS_ORIGIN accepts a comma-separated list so the deployed storefront and
+// local development can both talk to this API.
+const corsOrigins = env.CORS_ORIGIN.split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
 app.use(cors({
-  origin: env.CORS_ORIGIN,
+  origin: corsOrigins,
   credentials: true,
 }));
 
