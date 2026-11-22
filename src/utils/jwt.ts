@@ -1,4 +1,5 @@
 ﻿import jwt from 'jsonwebtoken';
+import { randomUUID } from 'crypto';
 import { env } from '../config/env';
 
 export interface JwtPayload {
@@ -14,7 +15,12 @@ export function signAccessToken(payload: JwtPayload): string {
 }
 
 export function signRefreshToken(payload: Pick<JwtPayload, 'userId'>): string {
-  return jwt.sign(payload, env.JWT_REFRESH_SECRET, {
+  // `jti` makes every refresh token unique. Without it, two sign-ins for the
+  // same user within the same second produce byte-identical JWTs (same iat,
+  // same claims) and the second insert trips the unique index on
+  // refresh_tokens.token — the user sees "A record with this token already
+  // exists" instead of signing in.
+  return jwt.sign({ ...payload, jti: randomUUID() }, env.JWT_REFRESH_SECRET, {
     expiresIn: env.JWT_REFRESH_EXPIRES_IN,
   } as jwt.SignOptions);
 }
