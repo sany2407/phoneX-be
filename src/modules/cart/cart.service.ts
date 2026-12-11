@@ -32,8 +32,8 @@ export async function addItem(userId: string, variantId: string, quantity: numbe
   const available = variant.stock - variant.reservedStock;
   if (available < quantity) throw new AppError(`Only ${available} item(s) in stock`, 400);
 
-  const existingItem = await prisma.cartItem.findUnique({
-    where: { cartId_variantId: { cartId: cart.id, variantId } },
+  const existingItem = await prisma.cartItem.findFirst({
+    where: { cartId: cart.id, variantId, isCustomSkin: false },
   });
 
   if (existingItem) {

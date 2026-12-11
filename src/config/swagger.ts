@@ -45,6 +45,8 @@ const options: swaggerJsdoc.Options = {
       { name: 'Coupons', description: 'Discount coupons' },
       { name: 'Reviews', description: 'Product reviews' },
       { name: 'Admin', description: 'Admin endpoints' },
+      { name: 'Upload', description: 'Image upload to Cloudinary' },
+      { name: 'Custom Skins', description: 'Customer custom skin uploads and ordering' },
     ],
   },
   apis: ['./src/modules/**/*.routes.ts', './src/routes/*.ts'],

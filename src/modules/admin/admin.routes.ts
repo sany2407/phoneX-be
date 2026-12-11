@@ -79,6 +79,15 @@ import {
   updateInventoryController,
 } from '../inventory/inventory.controller';
 
+// Custom skin controllers
+import {
+  listCustomSkinPricesController,
+  upsertCustomSkinPriceController,
+  bulkUpsertCustomSkinPricesController,
+  updateCustomSkinPriceStatusController,
+  getCustomSkinOrdersController,
+} from '../custom-skins/custom-skins.controller';
+
 const router = Router();
 
 // All admin routes require authentication + ADMIN or SUPER_ADMIN role
@@ -1023,5 +1032,126 @@ router.get('/inventory', getInventoryReportController);
  *         description: Inventory updated
  */
 router.patch('/inventory/:variantId', updateInventoryController);
+
+// ─── Custom Skins ─────────────────────────────────────────
+
+/**
+ * @swagger
+ * /admin/custom-skins/prices:
+ *   get:
+ *     tags: [Admin]
+ *     summary: List all custom skin prices
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: isActive
+ *         schema: { type: boolean }
+ *     responses:
+ *       200:
+ *         description: List of custom skin prices per device model
+ */
+router.get('/custom-skins/prices', listCustomSkinPricesController);
+
+/**
+ * @swagger
+ * /admin/custom-skins/prices:
+ *   post:
+ *     tags: [Admin]
+ *     summary: Set custom skin price for a device model (creates or updates)
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [deviceModelId, price]
+ *             properties:
+ *               deviceModelId: { type: string }
+ *               price: { type: number, example: 499 }
+ *               comparePrice: { type: number, example: 599 }
+ *     responses:
+ *       200:
+ *         description: Price saved
+ */
+router.post('/custom-skins/prices', upsertCustomSkinPriceController);
+
+/**
+ * @swagger
+ * /admin/custom-skins/prices/bulk:
+ *   post:
+ *     tags: [Admin]
+ *     summary: Set the same price for multiple device models at once
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [deviceModelIds, price]
+ *             properties:
+ *               deviceModelIds:
+ *                 type: array
+ *                 items: { type: string }
+ *               price: { type: number, example: 499 }
+ *               comparePrice: { type: number, example: 599 }
+ *     responses:
+ *       200:
+ *         description: Prices set for all models
+ */
+router.post('/custom-skins/prices/bulk', bulkUpsertCustomSkinPricesController);
+
+/**
+ * @swagger
+ * /admin/custom-skins/prices/{id}:
+ *   patch:
+ *     tags: [Admin]
+ *     summary: Enable or disable custom skin for a device model
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [isActive]
+ *             properties:
+ *               isActive: { type: boolean }
+ *     responses:
+ *       200:
+ *         description: Status updated
+ */
+router.patch('/custom-skins/prices/:id', updateCustomSkinPriceStatusController);
+
+/**
+ * @swagger
+ * /admin/custom-skins/orders:
+ *   get:
+ *     tags: [Admin]
+ *     summary: Get all orders containing custom skins
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: page
+ *         schema: { type: integer }
+ *       - in: query
+ *         name: limit
+ *         schema: { type: integer }
+ *     responses:
+ *       200:
+ *         description: Orders with custom skin items and customer image URLs
+ */
+router.get('/custom-skins/orders', getCustomSkinOrdersController);
 
 export default router;

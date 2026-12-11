@@ -12,6 +12,7 @@ import paymentsRoutes from '../modules/payments/payments.routes';
 import couponsRoutes from '../modules/coupons/coupons.routes';
 import reviewsRoutes from '../modules/reviews/reviews.routes';
 import adminRoutes from '../modules/admin/admin.routes';
+import customSkinsRoutes from '../modules/custom-skins/custom-skins.routes';
 
 import uploadRoutes from '../modules/upload/upload.routes';
 
@@ -58,5 +59,8 @@ router.use('/admin', adminRoutes);
 
 // Upload — admin only
 router.use('/upload', uploadRoutes);
+
+// Custom skins — public + authenticated customer
+router.use('/custom-skins', customSkinsRoutes);
 
 export default router;
