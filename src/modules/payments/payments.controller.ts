@@ -30,3 +30,21 @@ export async function getPaymentByOrderController(req: Request, res: Response, n
     sendSuccess(res, payment);
   } catch (err) { next(err); }
 }
+
+export async function initiateRefundController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const refund = await paymentsService.initiateRefund(
+      req.params.orderId,
+      req.user!.userId,
+      req.body.reason
+    );
+    sendSuccess(res, refund, 200, 'Refund initiated');
+  } catch (err) { next(err); }
+}
+
+export async function expireReservationsController(_req: Request, res: Response, next: NextFunction) {
+  try {
+    const count = await paymentsService.expireStaleReservations();
+    sendSuccess(res, { expired: count }, 200, `Expired ${count} stale reservations`);
+  } catch (err) { next(err); }
+}

@@ -55,32 +55,58 @@ export async function addCustomSkinToCart(
   const cart = await prisma.cart.findUnique({ where: { userId } });
   if (!cart) throw new AppError('Cart not found', 404);
 
-  // Find the "custom skin" placeholder variant for this device model.
-  // We use a dedicated product variant that acts as a price carrier for
-  // custom skins so the cart / order flow does not need a separate table.
-  const variant = await prisma.productVariant.findFirst({
-    where: {
-      deviceModelId: data.deviceModelId,
-      isActive: true,
-    },
-  });
-  if (!variant) throw new AppError('No variant found for this device model', 404);
+  // Custom skins reference a hidden per-model product as their cart/order
+  // carrier (the storefront no longer exposes product variants).
+  const carrierProduct = await upsertCustomSkinCarrierProduct(data.deviceModelId, skinPrice);
 
   return prisma.cartItem.create({
     data: {
       cartId: cart.id,
-      variantId: variant.id,
+      productId: carrierProduct.id,
       quantity: data.quantity || 1,
       customImageUrl: data.customImageUrl,
       isCustomSkin: true,
     },
     include: {
-      variant: {
+      product: {
         include: {
-          product: { select: { id: true, name: true, slug: true, images: true } },
-          deviceModel: { include: { brand: true } },
+          deviceModel: { include: { brand: true, deviceType: true } },
+          categories: true,
         },
       },
+    },
+  });
+}
+
+async function upsertCustomSkinCarrierProduct(
+  deviceModelId: string,
+  skinPrice: { price: Decimal; comparePrice: Decimal | null }
+) {
+  const sku = `CUSTOM-SKIN-${deviceModelId}`;
+  const existing = await prisma.product.findUnique({ where: { sku } });
+  if (existing) {
+    return prisma.product.update({
+      where: { id: existing.id },
+      data: {
+        price: skinPrice.price,
+        comparePrice: skinPrice.comparePrice,
+        deviceModelId,
+        isActive: false,
+      },
+    });
+  }
+  return prisma.product.create({
+    data: {
+      name: 'Custom Skin',
+      slug: `custom-skin-${deviceModelId}`,
+      description: 'Custom printed skin',
+      deviceModelId,
+      sku,
+      price: skinPrice.price,
+      comparePrice: skinPrice.comparePrice,
+      stock: 0,
+      images: [],
+      isActive: false,
     },
   });
 }
@@ -176,9 +202,10 @@ export async function getCustomSkinOrders(query: { page?: string; limit?: string
         items: {
           where: { isCustomSkin: true },
           include: {
-            variant: {
+            product: {
               include: {
                 deviceModel: { include: { brand: true } },
+                categories: true,
               },
             },
           },

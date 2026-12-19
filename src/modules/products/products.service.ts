@@ -5,19 +5,12 @@ import { AppError } from '../../middleware/error.middleware';
 import { generateSlug } from '../../utils/slug';
 import { parsePagination, buildPaginationMeta } from '../../utils/pagination';
 
-const variantInclude = {
-  deviceModel: {
-    include: { brand: true },
-  },
-};
-
 const productInclude = {
-  category: true,
-  variants: {
-    where: { isActive: true },
-    include: variantInclude,
+  categories: true,
+  deviceModel: {
+    include: { brand: true, deviceType: true },
   },
-};
+} satisfies Prisma.ProductInclude;
 
 export async function listProducts(query: {
   page?: string;
@@ -36,11 +29,10 @@ export async function listProducts(query: {
 }) {
   const { page, limit, skip } = parsePagination(query);
 
-  const where: Record<string, unknown> = { isActive: true };
+  const where: Prisma.ProductWhereInput = { isActive: true };
   if (query.categoryId) {
     const ids = query.categoryId.split(',').map((s) => s.trim()).filter(Boolean);
-    if (ids.length === 1) where.categoryId = ids[0];
-    else if (ids.length > 1) where.categoryId = { in: ids };
+    if (ids.length > 0) where.categories = { some: { id: { in: ids } } };
   }
   if (query.isFeatured === 'true') where.isFeatured = true;
   if (query.material) {
@@ -57,26 +49,15 @@ export async function listProducts(query: {
     const min = Number(query.minRating);
     if (Number.isFinite(min)) where.rating = { gte: min };
   }
-
-  // Variant-level conditions share one `some` so a single variant
-  // satisfies device type + price + stock together.
-  const variantAnd: Record<string, unknown>[] = [];
   if (query.deviceType) {
-    variantAnd.push({
-      isActive: true,
-      deviceModel: { deviceType: { slug: query.deviceType } },
-    });
+    where.deviceModel = { is: { deviceType: { slug: query.deviceType } } };
   }
   if (query.maxPrice) {
     const max = Number(query.maxPrice);
-    if (Number.isFinite(max)) variantAnd.push({ price: { lte: max } });
+    if (Number.isFinite(max)) where.price = { lte: max };
   }
-  if (query.inStock === 'true') variantAnd.push({ stock: { gt: 0 } });
-  if (query.onSale === 'true') {
-    // A product is "on sale" when any active variant carries a compare-at price
-    variantAnd.push({ isActive: true, comparePrice: { not: null } });
-  }
-  if (variantAnd.length > 0) where.variants = { some: { AND: variantAnd } };
+  if (query.inStock === 'true') where.stock = { gt: 0 };
+  if (query.onSale === 'true') where.comparePrice = { not: null };
   if (query.search) {
     where.OR = [
       { name: { contains: query.search, mode: 'insensitive' } },
@@ -91,62 +72,31 @@ export async function listProducts(query: {
     case 'newest': orderBy.push({ createdAt: 'desc' }); break;
     case 'rating': orderBy.push({ rating: 'desc' }); break;
     case 'popular': orderBy.push({ reviewCount: 'desc' }); break;
+    case 'price-asc': orderBy.push({ price: 'asc' }); break;
+    case 'price-desc': orderBy.push({ price: 'desc' }); break;
     case 'featured': orderBy.push({ isFeatured: 'desc' }, { updatedAt: 'desc' }); break;
     default: orderBy.push({ updatedAt: 'desc' });
   }
 
-  // Price lives on variants (no product column), so price sorts run in
-  // memory: fetch the full filtered set (capped), sort, then slice the page.
-  // Counts stay exact; revisit with a stored price column if the catalog
-  // grows past a few thousand products.
-  const isPriceSort = query.sort === 'price-asc' || query.sort === 'price-desc';
-
-  const findArgs: {
-    where: Record<string, unknown>;
-    skip?: number;
-    take: number;
-    orderBy: Prisma.ProductOrderByWithRelationInput[];
-    include: typeof productInclude;
-  } = isPriceSort
-    ? { where, take: 2000, orderBy: [{ updatedAt: 'desc' }], include: productInclude }
-    : { where, skip, take: limit, orderBy, include: productInclude };
-
   const [total, products] = await prisma.$transaction([
     prisma.product.count({ where }),
-    prisma.product.findMany(findArgs),
+    prisma.product.findMany({
+      where,
+      skip,
+      take: limit,
+      orderBy,
+      include: productInclude,
+    }),
   ]);
 
-  let items = products;
-  if (isPriceSort) {
-    const dir = query.sort === 'price-asc' ? 1 : -1;
-    items = [...products]
-      .sort((a, b) => (minVariantPrice(a) - minVariantPrice(b)) * dir)
-      .slice(skip, skip + limit);
-  }
-
-  return { products: items, pagination: buildPaginationMeta(total, page, limit) };
-}
-
-// Lowest active-variant price — products without variants sort last.
-function minVariantPrice(p: { variants?: { price: unknown }[] }): number {
-  const prices = (p.variants ?? [])
-    .map((v) => Number(v.price))
-    .filter((n) => Number.isFinite(n) && n > 0);
-  return prices.length ? Math.min(...prices) : Number.POSITIVE_INFINITY;
+  return { products, pagination: buildPaginationMeta(total, page, limit) };
 }
 
 export async function getProductBySlug(slug: string) {
   const product = await prisma.product.findFirst({
     where: { slug, isActive: true },
     include: {
-      category: true,
-      variants: {
-        where: { isActive: true },
-        include: {
-          deviceModel: { include: { brand: true } },
-        },
-        orderBy: { deviceModel: { name: 'asc' } },
-      },
+      ...productInclude,
       reviews: {
         where: { isApproved: true },
         take: 5,
@@ -157,6 +107,29 @@ export async function getProductBySlug(slug: string) {
   });
   if (!product) throw new AppError('Product not found', 404);
   return product;
+}
+
+/** All active products available for one device model (storefront model page). */
+export async function getProductsByModel(brandSlug: string, modelSlug: string) {
+  const brand = await prisma.deviceBrand.findFirst({
+    where: { slug: brandSlug, isActive: true },
+    select: { id: true, name: true, slug: true },
+  });
+  if (!brand) throw new AppError('Brand not found', 404);
+
+  const model = await prisma.deviceModel.findFirst({
+    where: { brandId: brand.id, slug: modelSlug, isActive: true },
+    include: { brand: true, deviceType: true },
+  });
+  if (!model) throw new AppError('Model not found', 404);
+
+  const products = await prisma.product.findMany({
+    where: { deviceModelId: model.id, isActive: true },
+    include: productInclude,
+    orderBy: { name: 'asc' },
+  });
+
+  return { model, products };
 }
 
 export async function getProductFacets() {
@@ -219,106 +192,158 @@ export async function searchProducts(query: string) {
   });
 }
 
-export async function createProductWithVariants(data: {
+export interface CreateProductInput {
   name: string;
-  description?: string;
-  categoryId: string;
-  images?: string[];
-  isFeatured?: boolean;
-  variants: Array<{
-    deviceModelId: string;
-    price: number;
-    comparePrice?: number;
-    stock: number;
-    images?: string[];
-  }>;
-}) {
-  const slug = generateSlug(data.name);
-
-  // Check for duplicate deviceModelIds in the request itself
-  const modelIds = data.variants.map(v => v.deviceModelId);
-  const uniqueModelIds = new Set(modelIds);
-  if (uniqueModelIds.size !== modelIds.length) {
-    throw new AppError('Duplicate device models in variants list', 400);
-  }
-
-  return prisma.$transaction(async (tx) => {
-    // 1. Create the product
-    const product = await tx.product.create({
-      data: {
-        name: data.name,
-        description: data.description,
-        categoryId: data.categoryId,
-        slug,
-        images: data.images || [],
-        isFeatured: data.isFeatured || false,
-      },
-    });
-
-    // 2. Create all variants
-    await tx.productVariant.createMany({
-      data: data.variants.map(v => ({
-        productId: product.id,
-        deviceModelId: v.deviceModelId,
-        sku: `${slug}-${v.deviceModelId}`.slice(0, 100),
-        price: new Decimal(v.price),
-        comparePrice: v.comparePrice ? new Decimal(v.comparePrice) : null,
-        stock: v.stock,
-        images: v.images || [],
-      })),
-    });
-
-    // 3. Return the product with all variants
-    return tx.product.findUnique({
-      where: { id: product.id },
-      include: {
-        category: true,
-        variants: {
-          include: {
-            deviceModel: { include: { brand: true, deviceType: true } },
-          },
-        },
-      },
-    });
-  });
-}
-
-export async function createProduct(data: {
-  name: string;
-  description?: string;
-  categoryId: string;
+  description?: string | null;
+  deviceModelId: string;
+  categoryIds?: string[];
+  sku: string;
+  price: number;
+  comparePrice?: number | null;
+  stock?: number;
+  reservedStock?: number;
   material?: string;
   finish?: string;
   tags?: string[];
   isNew?: boolean;
-  images?: string[];
   isFeatured?: boolean;
-}) {
-  const slug = generateSlug(data.name);
+  images?: string[];
+  isActive?: boolean;
+}
+
+export type UpdateProductInput = Partial<CreateProductInput>;
+
+function toDecimal(value: number): Decimal {
+  return new Decimal(value);
+}
+
+function normalizeCategoryIds(categoryIds?: string[]): string[] {
+  return [...new Set((categoryIds ?? []).map((id) => id.trim()).filter(Boolean))];
+}
+
+async function resolveProductSlug(name: string, excludeId?: string): Promise<string> {
+  const base = generateSlug(name) || 'product';
+  let slug = base;
+  let suffix = 2;
+  while (
+    await prisma.product.findFirst({
+      where: { slug, ...(excludeId ? { id: { not: excludeId } } : {}) },
+      select: { id: true },
+    })
+  ) {
+    slug = `${base}-${suffix++}`;
+  }
+  return slug;
+}
+
+async function assertDeviceModelExists(deviceModelId: string) {
+  const model = await prisma.deviceModel.findUnique({ where: { id: deviceModelId }, select: { id: true } });
+  if (!model) throw new AppError('Device model not found', 404);
+}
+
+async function assertCategoriesExist(categoryIds: string[]) {
+  if (categoryIds.length === 0) throw new AppError('At least one category is required', 400);
+  const count = await prisma.category.count({ where: { id: { in: categoryIds } } });
+  if (count !== categoryIds.length) throw new AppError('One or more categories not found', 404);
+}
+
+export async function createProduct(data: CreateProductInput) {
+  const name = data.name?.trim();
+  if (!name) throw new AppError('Product name is required', 400);
+  if (!data.deviceModelId) throw new AppError('Device model is required', 400);
+  const sku = data.sku?.trim();
+  if (!sku) throw new AppError('SKU is required', 400);
+  if (data.price === undefined || data.price === null || !Number.isFinite(Number(data.price)) || Number(data.price) < 0) {
+    throw new AppError('A valid price is required', 400);
+  }
+  if (data.comparePrice != null && (!Number.isFinite(Number(data.comparePrice)) || Number(data.comparePrice) < 0)) {
+    throw new AppError('Compare price must be a valid number', 400);
+  }
+  if (data.stock !== undefined && (!Number.isInteger(Number(data.stock)) || Number(data.stock) < 0)) {
+    throw new AppError('Stock must be a non-negative integer', 400);
+  }
+
+  const categoryIds = normalizeCategoryIds(data.categoryIds);
+  await assertCategoriesExist(categoryIds);
+  await assertDeviceModelExists(data.deviceModelId);
+  const slug = await resolveProductSlug(name);
+
   return prisma.product.create({
-    data: { ...data, slug, images: data.images || [] },
+    data: {
+      name,
+      slug,
+      description: data.description ?? null,
+      deviceModelId: data.deviceModelId,
+      categories: { connect: categoryIds.map((id) => ({ id })) },
+      sku,
+      price: toDecimal(data.price),
+      comparePrice: data.comparePrice != null ? toDecimal(data.comparePrice) : null,
+      stock: data.stock ?? 0,
+      reservedStock: data.reservedStock ?? 0,
+      material: data.material ?? undefined,
+      finish: data.finish ?? undefined,
+      tags: data.tags ?? [],
+      isNew: data.isNew ?? false,
+      isFeatured: data.isFeatured ?? false,
+      images: data.images ?? [],
+      isActive: data.isActive ?? true,
+    },
     include: productInclude,
   });
 }
 
-export async function updateProduct(
-  id: string,
-  data: {
-    name?: string;
-    description?: string;
-    categoryId?: string;
-    material?: string;
-    finish?: string;
-    tags?: string[];
-    isNew?: boolean;
-    images?: string[];
-    isFeatured?: boolean;
-    isActive?: boolean;
-  }
-) {
+export async function updateProduct(id: string, data: UpdateProductInput) {
   await findProductById(id);
-  const updateData: Record<string, unknown> = { ...data };
-  if (data.name) updateData.slug = generateSlug(data.name);
+  const updateData: Prisma.ProductUpdateInput = {};
+
+  if (data.name !== undefined) {
+    const name = data.name.trim();
+    if (!name) throw new AppError('Product name is required', 400);
+    updateData.name = name;
+    updateData.slug = await resolveProductSlug(name, id);
+  }
+  if (data.description !== undefined) updateData.description = data.description;
+  if (data.deviceModelId !== undefined) {
+    await assertDeviceModelExists(data.deviceModelId);
+    updateData.deviceModel = { connect: { id: data.deviceModelId } };
+  }
+  if (data.categoryIds !== undefined) {
+    const categoryIds = normalizeCategoryIds(data.categoryIds);
+    await assertCategoriesExist(categoryIds);
+    updateData.categories = { set: categoryIds.map((categoryId) => ({ id: categoryId })) };
+  }
+  if (data.sku !== undefined) {
+    const sku = data.sku.trim();
+    if (!sku) throw new AppError('SKU is required', 400);
+    updateData.sku = sku;
+  }
+  if (data.price !== undefined) {
+    if (!Number.isFinite(Number(data.price)) || Number(data.price) < 0) {
+      throw new AppError('A valid price is required', 400);
+    }
+    updateData.price = toDecimal(data.price);
+  }
+  if (data.comparePrice !== undefined) {
+    if (data.comparePrice != null && (!Number.isFinite(Number(data.comparePrice)) || Number(data.comparePrice) < 0)) {
+      throw new AppError('Compare price must be a valid number', 400);
+    }
+    updateData.comparePrice = data.comparePrice != null ? toDecimal(data.comparePrice) : null;
+  }
+  if (data.stock !== undefined) {
+    if (!Number.isInteger(Number(data.stock)) || Number(data.stock) < 0) {
+      throw new AppError('Stock must be a non-negative integer', 400);
+    }
+    updateData.stock = data.stock;
+  }
+  if (data.reservedStock !== undefined) updateData.reservedStock = data.reservedStock;
+  if (data.material !== undefined) updateData.material = data.material;
+  if (data.finish !== undefined) updateData.finish = data.finish;
+  if (data.tags !== undefined) updateData.tags = data.tags;
+  if (data.isNew !== undefined) updateData.isNew = data.isNew;
+  if (data.isFeatured !== undefined) updateData.isFeatured = data.isFeatured;
+  if (data.images !== undefined) updateData.images = data.images;
+  if (data.isActive !== undefined) updateData.isActive = data.isActive;
+
   return prisma.product.update({ where: { id }, data: updateData, include: productInclude });
 }
 

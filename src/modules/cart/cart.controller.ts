@@ -11,8 +11,8 @@ export async function getCartController(req: Request, res: Response, next: NextF
 
 export async function addItemController(req: Request, res: Response, next: NextFunction) {
   try {
-    const { variantId, quantity } = req.body;
-    const item = await cartService.addItem(req.user!.userId, variantId, quantity || 1);
+    const { productId, quantity } = req.body;
+    const item = await cartService.addItem(req.user!.userId, productId, quantity || 1);
     sendSuccess(res, item, 201, 'Item added to cart');
   } catch (err) { next(err); }
 }

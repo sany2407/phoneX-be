@@ -35,11 +35,23 @@ const limiter = rateLimit({
   message: { success: false, message: 'Too many requests, please try again later.' },
   standardHeaders: true,
   legacyHeaders: false,
-  // Health probes must never consume quota (or be locked out), otherwise a
-  // container healthcheck can fail and take the API down.
   skip: (req) => req.path === '/v1/health',
 });
 app.use('/api', limiter);
+
+// Stricter rate limits on sensitive auth endpoints
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 10,
+  message: { success: false, message: 'Too many attempts, please try again after 15 minutes.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+app.use('/api/v1/auth/login', authLimiter);
+app.use('/api/v1/auth/register', authLimiter);
+app.use('/api/v1/auth/forgot-password', authLimiter);
+app.use('/api/v1/auth/reset-password', authLimiter);
+app.use('/api/v1/coupons/validate', authLimiter);
 
 // Raw body for Razorpay webhook (must be before express.json())
 app.use('/api/v1/payments/webhook', express.raw({ type: 'application/json' }));

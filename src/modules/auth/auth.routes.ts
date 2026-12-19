@@ -10,6 +10,7 @@ import {
   forgotPasswordController,
   resetPasswordController,
   getMeController,
+  updateMeController,
 } from './auth.controller';
 import {
   registerSchema,
@@ -232,5 +233,30 @@ router.post('/reset-password', validate(resetPasswordSchema), resetPasswordContr
  *         description: Not authenticated
  */
 router.get('/me', authenticate, getMeController);
+
+/**
+ * @swagger
+ * /auth/me:
+ *   patch:
+ *     tags: [Auth]
+ *     summary: Update current user profile (name, phone only)
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               name: { type: string }
+ *               phone: { type: string }
+ *     responses:
+ *       200:
+ *         description: Profile updated
+ *       400:
+ *         description: Nothing to update
+ */
+router.patch('/me', authenticate, updateMeController);
 
 export default router;

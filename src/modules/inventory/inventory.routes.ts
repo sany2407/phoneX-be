@@ -10,7 +10,7 @@ const router = Router();
  * /admin/inventory:
  *   get:
  *     tags: [Admin]
- *     summary: Get inventory report for all variants
+ *     summary: Get inventory report for all products
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -32,15 +32,15 @@ router.get('/', authenticate, authorize('ADMIN', 'SUPER_ADMIN'), getInventoryRep
 
 /**
  * @swagger
- * /admin/inventory/{variantId}:
+ * /admin/inventory/{productId}:
  *   patch:
  *     tags: [Admin]
- *     summary: Update stock for a variant
+ *     summary: Update stock for a product
  *     security:
  *       - bearerAuth: []
  *     parameters:
  *       - in: path
- *         name: variantId
+ *         name: productId
  *         required: true
  *         schema: { type: string }
  *     requestBody:
@@ -57,6 +57,6 @@ router.get('/', authenticate, authorize('ADMIN', 'SUPER_ADMIN'), getInventoryRep
  *       200:
  *         description: Inventory updated
  */
-router.patch('/:variantId', authenticate, authorize('ADMIN', 'SUPER_ADMIN'), updateInventoryController);
+router.patch('/:productId', authenticate, authorize('ADMIN', 'SUPER_ADMIN'), updateInventoryController);
 
 export default router;

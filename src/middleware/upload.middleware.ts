@@ -22,7 +22,7 @@ export const uploadSingle = multer({
   limits: { fileSize: MAX_FILE_SIZE },
 }).single('image');
 
-// Multiple images upload (for product images, variant images — up to 10)
+// Multiple images upload (for product images — up to 10)
 export const uploadMultiple = multer({
   storage,
   fileFilter,

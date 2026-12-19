@@ -5,6 +5,8 @@ import {
   verifyPaymentController,
   handleWebhookController,
   getPaymentByOrderController,
+  initiateRefundController,
+  expireReservationsController,
 } from './payments.controller';
 
 const router = Router();
@@ -99,5 +101,47 @@ router.post('/webhook', handleWebhookController);
  *         description: Payment record
  */
 router.get('/order/:orderId', authenticate, getPaymentByOrderController);
+
+/**
+ * @swagger
+ * /payments/orders/{orderId}/refund:
+ *   post:
+ *     tags: [Payments]
+ *     summary: Initiate a refund for a paid order
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: orderId
+ *         required: true
+ *         schema: { type: string }
+ *     requestBody:
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               reason: { type: string }
+ *     responses:
+ *       200:
+ *         description: Refund initiated
+ *       400:
+ *         description: Order not paid or already refunded
+ */
+router.post('/orders/:orderId/refund', authenticate, initiateRefundController);
+
+/**
+ * @swagger
+ * /payments/admin/expire-reservations:
+ *   post:
+ *     tags: [Payments]
+ *     summary: Manually trigger expiry of stale stock reservations (admin)
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Returns count of expired orders
+ */
+router.post('/admin/expire-reservations', authenticate, expireReservationsController);
 
 export default router;

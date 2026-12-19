@@ -36,14 +36,7 @@ import {
   updateProductController,
   deleteProductController,
   addProductImagesController,
-  createProductWithVariantsController,
 } from '../products/products.controller';
-
-// Variants controllers
-import {
-  createVariantController,
-  updateVariantController,
-} from '../variants/variants.controller';
 
 // Devices controllers
 import {
@@ -456,47 +449,6 @@ router.delete('/coupons/:id', deactivateCouponController);
 
 /**
  * @swagger
- * /admin/products/with-variants:
- *   post:
- *     tags: [Admin]
- *     summary: Create a product with all its variants in one request
- *     security:
- *       - bearerAuth: []
- *     requestBody:
- *       required: true
- *       content:
- *         application/json:
- *           schema:
- *             type: object
- *             required: [name, categoryId, variants]
- *             properties:
- *               name: { type: string, example: "Spider-Man Web Swing" }
- *               description: { type: string }
- *               categoryId: { type: string }
- *               images: { type: array, items: { type: string }, description: "Design/artwork image URLs" }
- *               isFeatured: { type: boolean, default: false }
- *               variants:
- *                 type: array
- *                 description: One entry per device model
- *                 items:
- *                   type: object
- *                   required: [deviceModelId, price, stock]
- *                   properties:
- *                     deviceModelId: { type: string }
- *                     price: { type: number, example: 499 }
- *                     comparePrice: { type: number, example: 599 }
- *                     stock: { type: integer, example: 50 }
- *                     images: { type: array, items: { type: string }, description: "Phone mockup images" }
- *     responses:
- *       201:
- *         description: Product created with all variants
- *       400:
- *         description: Duplicate device models in variants list
- */
-router.post('/products/with-variants', createProductWithVariantsController);
-
-/**
- * @swagger
  * /admin/products:
  *   post:
  *     tags: [Admin]
@@ -509,13 +461,25 @@ router.post('/products/with-variants', createProductWithVariantsController);
  *         application/json:
  *           schema:
  *             type: object
- *             required: [name, categoryId]
+ *             required: [name, deviceModelId, categoryIds, sku, price]
  *             properties:
  *               name: { type: string }
  *               description: { type: string }
- *               categoryId: { type: string }
+ *               deviceModelId: { type: string }
+ *               categoryIds:
+ *                 type: array
+ *                 items: { type: string }
+ *               sku: { type: string }
+ *               price: { type: number, example: 499 }
+ *               comparePrice: { type: number, example: 599 }
+ *               stock: { type: integer, example: 50 }
+ *               material: { type: string }
+ *               finish: { type: string }
+ *               tags: { type: array, items: { type: string } }
  *               images: { type: array, items: { type: string } }
+ *               isNew: { type: boolean }
  *               isFeatured: { type: boolean }
+ *               isActive: { type: boolean }
  *     responses:
  *       201:
  *         description: Product created
@@ -586,56 +550,6 @@ router.delete('/products/:id', deleteProductController);
  *         description: Images added
  */
 router.post('/products/:id/images', addProductImagesController);
-
-// ─── Variants ────────────────────────────────────────────────
-
-/**
- * @swagger
- * /admin/variants:
- *   post:
- *     tags: [Admin]
- *     summary: Create a product variant (skin + device model combination)
- *     security:
- *       - bearerAuth: []
- *     requestBody:
- *       required: true
- *       content:
- *         application/json:
- *           schema:
- *             type: object
- *             required: [productId, deviceModelId, sku, price, stock]
- *             properties:
- *               productId: { type: string }
- *               deviceModelId: { type: string }
- *               sku: { type: string }
- *               price: { type: number }
- *               comparePrice: { type: number }
- *               stock: { type: integer }
- *               images: { type: array, items: { type: string } }
- *     responses:
- *       201:
- *         description: Variant created
- */
-router.post('/variants', createVariantController);
-
-/**
- * @swagger
- * /admin/variants/{id}:
- *   put:
- *     tags: [Admin]
- *     summary: Update a product variant
- *     security:
- *       - bearerAuth: []
- *     parameters:
- *       - in: path
- *         name: id
- *         required: true
- *         schema: { type: string }
- *     responses:
- *       200:
- *         description: Variant updated
- */
-router.put('/variants/:id', updateVariantController);
 
 // ─── Device Types ─────────────────────────────────────────
 
@@ -984,7 +898,7 @@ router.patch('/reviews/:id/reject', rejectReviewController);
  * /admin/inventory:
  *   get:
  *     tags: [Admin]
- *     summary: Get inventory report for all variants
+ *     summary: Get inventory report for all products
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -1006,15 +920,15 @@ router.get('/inventory', getInventoryReportController);
 
 /**
  * @swagger
- * /admin/inventory/{variantId}:
+ * /admin/inventory/{productId}:
  *   patch:
  *     tags: [Admin]
- *     summary: Update stock for a variant
+ *     summary: Update stock for a product
  *     security:
  *       - bearerAuth: []
  *     parameters:
  *       - in: path
- *         name: variantId
+ *         name: productId
  *         required: true
  *         schema: { type: string }
  *     requestBody:
@@ -1031,7 +945,7 @@ router.get('/inventory', getInventoryReportController);
  *       200:
  *         description: Inventory updated
  */
-router.patch('/inventory/:variantId', updateInventoryController);
+router.patch('/inventory/:productId', updateInventoryController);
 
 // ─── Custom Skins ─────────────────────────────────────────
 

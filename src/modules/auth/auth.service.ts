@@ -293,3 +293,20 @@ export async function getMe(userId: string) {
   if (!user) throw new AppError('User not found', 404);
   return user;
 }
+
+export async function updateMe(userId: string, data: { name?: string; phone?: string }) {
+  if (!data.name && !data.phone) throw new AppError('Nothing to update', 400);
+  return prisma.user.update({
+    where: { id: userId },
+    data,
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      phone: true,
+      role: true,
+      isActive: true,
+      createdAt: true,
+    },
+  });
+}

@@ -36,7 +36,6 @@ const options: swaggerJsdoc.Options = {
       { name: 'Devices', description: 'Device brands and models' },
       { name: 'Categories', description: 'Product categories' },
       { name: 'Products', description: 'Skin design products' },
-      { name: 'Variants', description: 'Product variants (skin + device model)' },
       { name: 'Cart', description: 'Shopping cart' },
       { name: 'Wishlist', description: 'Wishlist' },
       { name: 'Addresses', description: 'User addresses' },

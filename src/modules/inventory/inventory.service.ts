@@ -1,53 +1,56 @@
 ﻿import prisma from '../../config/database';
 import { AppError } from '../../middleware/error.middleware';
+import type { Prisma } from '@prisma/client';
 
 export async function adjustStock(
-  variantId: string,
+  productId: string,
   quantity: number,
   type: 'RESTOCK' | 'SALE' | 'RETURN' | 'ADJUSTMENT',
   note?: string
 ) {
-  const variant = await prisma.productVariant.findUnique({ where: { id: variantId } });
-  if (!variant) throw new AppError('Variant not found', 404);
+  const product = await prisma.product.findUnique({ where: { id: productId } });
+  if (!product) throw new AppError('Product not found', 404);
 
-  const newStock = variant.stock + quantity;
+  const newStock = product.stock + quantity;
   if (newStock < 0) throw new AppError('Insufficient stock', 400);
 
   const [updated] = await prisma.$transaction([
-    prisma.productVariant.update({ where: { id: variantId }, data: { stock: newStock } }),
-    prisma.inventoryTransaction.create({ data: { variantId, type, quantity, note } }),
+    prisma.product.update({ where: { id: productId }, data: { stock: newStock } }),
+    prisma.inventoryTransaction.create({ data: { productId, type, quantity, note } }),
   ]);
   return updated;
 }
 
-export async function reserveStock(variantId: string, quantity: number) {
-  const variant = await prisma.productVariant.findUnique({ where: { id: variantId } });
-  if (!variant) throw new AppError('Variant not found', 404);
+export async function reserveStock(productId: string, quantity: number) {
+  const product = await prisma.product.findUnique({ where: { id: productId } });
+  if (!product) throw new AppError('Product not found', 404);
 
-  const available = variant.stock - variant.reservedStock;
-  if (available < quantity) throw new AppError(`Insufficient stock for variant ${variantId}`, 400);
+  const available = product.stock - product.reservedStock;
+  if (available < quantity) throw new AppError(`Insufficient stock for product ${product.sku}`, 400);
 
-  return prisma.productVariant.update({
-    where: { id: variantId },
+  return prisma.product.update({
+    where: { id: productId },
     data: { reservedStock: { increment: quantity } },
   });
 }
 
-export async function releaseReservation(variantId: string, quantity: number) {
-  return prisma.productVariant.update({
-    where: { id: variantId },
+export async function releaseReservation(productId: string, quantity: number) {
+  const product = await prisma.product.findUnique({ where: { id: productId }, select: { id: true } });
+  if (!product) return null;
+  return prisma.product.update({
+    where: { id: productId },
     data: { reservedStock: { decrement: quantity } },
   });
 }
 
-export async function confirmSale(variantId: string, quantity: number) {
+export async function confirmSale(productId: string, quantity: number) {
   await prisma.$transaction([
-    prisma.productVariant.update({
-      where: { id: variantId },
+    prisma.product.update({
+      where: { id: productId },
       data: { stock: { decrement: quantity }, reservedStock: { decrement: quantity } },
     }),
     prisma.inventoryTransaction.create({
-      data: { variantId, type: 'SALE', quantity: -quantity, note: 'Order confirmed' },
+      data: { productId, type: 'SALE', quantity: -quantity, note: 'Order confirmed' },
     }),
   ]);
 }
@@ -56,49 +59,58 @@ export async function getInventoryReport(query: { page?: string; limit?: string;
   const page = Math.max(1, parseInt(query.page || '1', 10));
   const limit = Math.min(100, parseInt(query.limit || '50', 10));
   const skip = (page - 1) * limit;
-  const where = { isActive: true };
+  const where: Prisma.ProductWhereInput = { isActive: true };
 
-  const [total, variants] = await prisma.$transaction([
-    prisma.productVariant.count({ where }),
-    prisma.productVariant.findMany({
+  const [total, products] = await prisma.$transaction([
+    prisma.product.count({ where }),
+    prisma.product.findMany({
       where,
       skip,
       take: limit,
       include: {
-        product: { select: { name: true, slug: true } },
-        deviceModel: { include: { brand: { select: { name: true } } } },
+        deviceModel: {
+          include: {
+            brand: { select: { id: true, name: true, slug: true } },
+            deviceType: { select: { id: true, name: true, slug: true } },
+          },
+        },
+        categories: true,
       },
       orderBy: { stock: 'asc' },
     }),
   ]);
 
-  type VariantRow = typeof variants[number];
-  const enriched = variants.map((v: VariantRow) => ({
-    ...v,
-    availableStock: v.stock - v.reservedStock,
-    isLowStock: v.stock - v.reservedStock < 5,
+  type ProductRow = typeof products[number];
+  const items = products.map((p: ProductRow) => ({
+    ...p,
+    availableStock: p.stock - p.reservedStock,
+    isLowStock: p.stock - p.reservedStock < 5,
   }));
 
-  type EnrichedRow = VariantRow & { availableStock: number; isLowStock: boolean };
+  type EnrichedRow = ProductRow & { availableStock: number; isLowStock: boolean };
   if (query.lowStock === 'true') {
-    const lowOnly = enriched.filter((v: EnrichedRow) => v.isLowStock);
-    return { variants: lowOnly, total: lowOnly.length };
+    const lowOnly = items.filter((p: EnrichedRow) => p.isLowStock);
+    return { items: lowOnly, total: lowOnly.length };
   }
 
-  return { variants: enriched, total };
+  return { items, total };
 }
 
-export async function updateInventory(variantId: string, stock: number, note?: string) {
-  const variant = await prisma.productVariant.findUnique({ where: { id: variantId } });
-  if (!variant) throw new AppError('Variant not found', 404);
+export async function updateInventory(productId: string, stock: number, note?: string) {
+  if (!Number.isInteger(stock) || stock < 0) throw new AppError('Stock must be a non-negative integer', 400);
+  const product = await prisma.product.findUnique({ where: { id: productId } });
+  if (!product) throw new AppError('Product not found', 404);
+  if (stock < product.reservedStock) {
+    throw new AppError(`Stock cannot be lower than reserved stock (${product.reservedStock})`, 400);
+  }
 
-  const diff = stock - variant.stock;
+  const diff = stock - product.stock;
   const type: 'RESTOCK' | 'ADJUSTMENT' = diff >= 0 ? 'RESTOCK' : 'ADJUSTMENT';
 
   return prisma.$transaction([
-    prisma.productVariant.update({ where: { id: variantId }, data: { stock } }),
+    prisma.product.update({ where: { id: productId }, data: { stock } }),
     prisma.inventoryTransaction.create({
-      data: { variantId, type, quantity: diff, note: note || 'Manual adjustment' },
+      data: { productId, type, quantity: diff, note: note || 'Manual adjustment' },
     }),
   ]);
 }

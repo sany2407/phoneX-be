@@ -259,25 +259,22 @@ export async function getAvailableCategories(filter: { typeSlug?: string; brandS
     deviceModelWhere.brandId = brand.id;
   }
 
-  const variants = await prisma.productVariant.findMany({
+  const products = await prisma.product.findMany({
     where: {
       isActive: true,
       deviceModel: deviceModelWhere,
-      product: { isActive: true, category: { isActive: true } },
+      categories: { some: { isActive: true } },
     },
     select: {
       deviceModelId: true,
-      product: {
+      categories: {
+        where: { isActive: true },
         select: {
-          category: {
-            select: {
-              id: true,
-              name: true,
-              slug: true,
-              description: true,
-              imageUrl: true,
-            },
-          },
+          id: true,
+          name: true,
+          slug: true,
+          description: true,
+          imageUrl: true,
         },
       },
     },
@@ -292,16 +289,16 @@ export async function getAvailableCategories(filter: { typeSlug?: string; brandS
     modelIds: string[];
   };
   const byCategory = new Map<string, CategoryCoverage>();
-  for (const variant of variants) {
-    const category = variant.product.category;
-    if (!category) continue;
-    let entry = byCategory.get(category.id);
-    if (!entry) {
-      entry = { ...category, modelIds: [] };
-      byCategory.set(category.id, entry);
-    }
-    if (!entry.modelIds.includes(variant.deviceModelId)) {
-      entry.modelIds.push(variant.deviceModelId);
+  for (const product of products) {
+    for (const category of product.categories) {
+      let entry = byCategory.get(category.id);
+      if (!entry) {
+        entry = { ...category, modelIds: [] };
+        byCategory.set(category.id, entry);
+      }
+      if (!entry.modelIds.includes(product.deviceModelId)) {
+        entry.modelIds.push(product.deviceModelId);
+      }
     }
   }
 

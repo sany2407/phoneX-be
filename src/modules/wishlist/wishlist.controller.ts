@@ -11,14 +11,14 @@ export async function getWishlistController(req: Request, res: Response, next: N
 
 export async function addToWishlistController(req: Request, res: Response, next: NextFunction) {
   try {
-    const item = await wishlistService.addToWishlist(req.user!.userId, req.params.variantId);
+    const item = await wishlistService.addToWishlist(req.user!.userId, req.params.productId);
     sendSuccess(res, item, 201, 'Added to wishlist');
   } catch (err) { next(err); }
 }
 
 export async function removeFromWishlistController(req: Request, res: Response, next: NextFunction) {
   try {
-    await wishlistService.removeFromWishlist(req.user!.userId, req.params.variantId);
+    await wishlistService.removeFromWishlist(req.user!.userId, req.params.productId);
     sendSuccess(res, null, 200, 'Removed from wishlist');
   } catch (err) { next(err); }
 }

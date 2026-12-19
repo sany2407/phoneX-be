@@ -13,7 +13,7 @@ export async function createReview(
     where: {
       orderId: data.orderId,
       order: { userId, status: 'DELIVERED' },
-      variant: { productId },
+      productId,
     },
   });
   if (!orderItem) throw new AppError('You can only review products from delivered orders', 403);

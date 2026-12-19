@@ -80,3 +80,12 @@ export async function getMeController(req: Request, res: Response, next: NextFun
     next(err);
   }
 }
+
+export async function updateMeController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const user = await authService.updateMe(req.user!.userId, req.body);
+    sendSuccess(res, user, 200, 'Profile updated');
+  } catch (err) {
+    next(err);
+  }
+}

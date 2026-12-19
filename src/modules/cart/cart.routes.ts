@@ -40,9 +40,9 @@ router.get('/', getCartController);
  *         application/json:
  *           schema:
  *             type: object
- *             required: [variantId]
+ *             required: [productId]
  *             properties:
- *               variantId: { type: string }
+ *               productId: { type: string }
  *               quantity: { type: integer, default: 1 }
  *     responses:
  *       201:

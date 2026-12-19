@@ -1,6 +1,7 @@
 ﻿import { Router } from 'express';
 import {
   listProductsController,
+  getProductsByModelController,
   getProductBySlugController,
   getFeaturedProductsController,
   getProductFacetsController,
@@ -39,19 +40,19 @@ const router = Router();
  *       - in: query
  *         name: maxPrice
  *         schema: { type: number }
- *         description: Only products with a variant at or under this price
+ *         description: Only products at or under this price
  *       - in: query
  *         name: inStock
  *         schema: { type: boolean }
- *         description: Only products with a stocked variant
+ *         description: Only products with stock available
  *       - in: query
  *         name: deviceType
  *         schema: { type: string, example: smartphone }
- *         description: Filter by device type slug (via variants)
+ *         description: Filter by device type slug (via the product's device model)
  *       - in: query
  *         name: onSale
  *         schema: { type: boolean }
- *         description: Only products with a discount
+ *         description: Only products with a compare-at price
  *       - in: query
  *         name: search
  *         schema: { type: string }
@@ -107,6 +108,29 @@ router.get('/search', searchProductsController);
 
 /**
  * @swagger
+ * /products/by-model/{brandSlug}/{modelSlug}:
+ *   get:
+ *     tags: [Products]
+ *     summary: Get the device model and all active products for it
+ *     parameters:
+ *       - in: path
+ *         name: brandSlug
+ *         required: true
+ *         schema: { type: string }
+ *       - in: path
+ *         name: modelSlug
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       200:
+ *         description: Model with its available products
+ *       404:
+ *         description: Model not found
+ */
+router.get('/by-model/:brandSlug/:modelSlug', getProductsByModelController);
+
+/**
+ * @swagger
  * /products/{slug}:
  *   get:
  *     tags: [Products]
@@ -118,7 +142,7 @@ router.get('/search', searchProductsController);
  *         schema: { type: string }
  *     responses:
  *       200:
- *         description: Product detail with variants and reviews
+ *         description: Product detail with device model, categories and reviews
  *       404:
  *         description: Not found
  */

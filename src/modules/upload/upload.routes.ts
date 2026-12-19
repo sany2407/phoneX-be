@@ -18,7 +18,6 @@ router.use(authenticate, authorize('ADMIN', 'SUPER_ADMIN'));
  *     description: |
  *       Use the `folder` query param to organise uploads:
  *       - `products` — skin design images
- *       - `variants` — variant-specific images
  *       - `categories` — category cover images
  *       - `brands` — brand logos
  *       - `models` — device model images
@@ -29,7 +28,7 @@ router.use(authenticate, authorize('ADMIN', 'SUPER_ADMIN'));
  *         name: folder
  *         schema:
  *           type: string
- *           enum: [products, variants, categories, brands, models]
+ *           enum: [products, categories, brands, models]
  *         description: Cloudinary subfolder to upload into
  *     requestBody:
  *       required: true
@@ -75,7 +74,7 @@ router.post('/single', uploadSingle, uploadSingleController);
  *         name: folder
  *         schema:
  *           type: string
- *           enum: [products, variants, categories, brands, models]
+ *           enum: [products, categories, brands, models]
  *     requestBody:
  *       required: true
  *       content:

@@ -5,6 +5,7 @@ import {
   getUserOrdersController,
   getOrderByIdController,
   cancelOrderController,
+  retryPaymentController,
 } from './orders.controller';
 
 const router = Router();
@@ -96,5 +97,26 @@ router.get('/:id', authenticate, getOrderByIdController);
  *         description: Order cannot be cancelled in current status
  */
 router.post('/:id/cancel', authenticate, cancelOrderController);
+
+/**
+ * @swagger
+ * /orders/{id}/payment-retry:
+ *   post:
+ *     tags: [Orders]
+ *     summary: Retry payment for a failed or unpaid order
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       200:
+ *         description: Order reset to PENDING_PAYMENT — call /payments/create next
+ *       400:
+ *         description: Order already paid or in non-retryable status
+ */
+router.post('/:id/payment-retry', authenticate, retryPaymentController);
 
 export default router;

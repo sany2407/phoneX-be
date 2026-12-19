@@ -19,7 +19,7 @@ export async function getDashboardStats() {
     prisma.order.count({ where: { createdAt: { gte: todayStart } } }),
     prisma.order.count({ where: { status: 'PENDING_PAYMENT' } }),
     prisma.user.count({ where: { role: 'CUSTOMER', isActive: true } }),
-    prisma.productVariant.count({ where: { isActive: true, stock: { lt: 5 } } }),
+    prisma.product.count({ where: { isActive: true, stock: { lt: 5 } } }),
     prisma.order.aggregate({
       where: { status: { in: ['CONFIRMED', 'PROCESSING', 'PACKED', 'SHIPPED', 'OUT_FOR_DELIVERY', 'DELIVERED'] } },
       _sum: { total: true },
@@ -54,25 +54,25 @@ export async function getOrderStatusBreakdown() {
 
 export async function getTopProducts(limit = 10) {
   const results = await prisma.orderItem.groupBy({
-    by: ['variantId'],
+    by: ['productId'],
     _sum: { quantity: true },
     orderBy: { _sum: { quantity: 'desc' } },
     take: limit,
   });
 
-  const variantIds = results.map((r: { variantId: string }) => r.variantId);
-  const variants = await prisma.productVariant.findMany({
-    where: { id: { in: variantIds } },
+  const productIds = results.map((r: { productId: string }) => r.productId);
+  const products = await prisma.product.findMany({
+    where: { id: { in: productIds } },
     include: {
-      product: { select: { name: true, slug: true, images: true } },
       deviceModel: { include: { brand: { select: { name: true } } } },
+      categories: true,
     },
   });
 
-  return results.map((r: { variantId: string; _sum: { quantity: number | null } }) => ({
-    variantId: r.variantId,
+  return results.map((r: { productId: string; _sum: { quantity: number | null } }) => ({
+    productId: r.productId,
     totalSold: r._sum.quantity,
-    variant: variants.find((v: { id: string }) => v.id === r.variantId),
+    product: products.find((p: { id: string }) => p.id === r.productId),
   }));
 }
 

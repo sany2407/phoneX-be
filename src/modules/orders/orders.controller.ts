@@ -30,6 +30,14 @@ export async function cancelOrderController(req: Request, res: Response, next: N
   } catch (err) { next(err); }
 }
 
+export async function retryPaymentController(req: Request, res: Response, next: NextFunction) {
+  try {
+    // Reset order back to PENDING_PAYMENT so payment can be re-initiated
+    const order = await ordersService.retryPayment(req.user!.userId, req.params.id);
+    sendSuccess(res, order, 200, 'Order ready for payment retry');
+  } catch (err) { next(err); }
+}
+
 // Admin
 export async function adminListOrdersController(req: Request, res: Response, next: NextFunction) {
   try {

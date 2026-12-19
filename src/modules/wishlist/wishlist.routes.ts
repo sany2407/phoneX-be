@@ -22,40 +22,40 @@ router.get('/', getWishlistController);
 
 /**
  * @swagger
- * /wishlist/{variantId}:
+ * /wishlist/{productId}:
  *   post:
  *     tags: [Wishlist]
- *     summary: Add variant to wishlist (idempotent)
+ *     summary: Add product to wishlist (idempotent)
  *     security:
  *       - bearerAuth: []
  *     parameters:
  *       - in: path
- *         name: variantId
+ *         name: productId
  *         required: true
  *         schema: { type: string }
  *     responses:
  *       201:
  *         description: Added to wishlist
  */
-router.post('/:variantId', addToWishlistController);
+router.post('/:productId', addToWishlistController);
 
 /**
  * @swagger
- * /wishlist/{variantId}:
+ * /wishlist/{productId}:
  *   delete:
  *     tags: [Wishlist]
- *     summary: Remove variant from wishlist
+ *     summary: Remove product from wishlist
  *     security:
  *       - bearerAuth: []
  *     parameters:
  *       - in: path
- *         name: variantId
+ *         name: productId
  *         required: true
  *         schema: { type: string }
  *     responses:
  *       200:
  *         description: Removed from wishlist
  */
-router.delete('/:variantId', removeFromWishlistController);
+router.delete('/:productId', removeFromWishlistController);
 
 export default router;
