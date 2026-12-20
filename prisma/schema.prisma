@@ -182,6 +182,8 @@ model Product {
   id          String   @id @default(uuid())
   name        String
   slug        String   @unique
+  /// Previous slugs, kept so old /products/<slug> links 301 to the new URL.
+  legacySlugs String[] @default([])
   description String?
   deviceModelId String
   sku         String   @unique

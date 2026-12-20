@@ -6,7 +6,9 @@ import { generateSlug } from '../../utils/slug';
 import { parsePagination, buildPaginationMeta } from '../../utils/pagination';
 
 const productInclude = {
-  categories: true,
+  // Deterministic primary category: categories[0] is used as the canonical
+  // category segment in /products/{category}/{slug}.
+  categories: { orderBy: { name: 'asc' as const } },
   deviceModel: {
     include: { brand: true, deviceType: true },
   },
@@ -93,8 +95,13 @@ export async function listProducts(query: {
 }
 
 export async function getProductBySlug(slug: string) {
+  // `legacySlugs` lets old /products/<slug> links resolve after a rename so
+  // the storefront can 301-redirect them to the new canonical URL.
   const product = await prisma.product.findFirst({
-    where: { slug, isActive: true },
+    where: {
+      isActive: true,
+      OR: [{ slug }, { legacySlugs: { has: slug } }],
+    },
     include: {
       ...productInclude,
       reviews: {
@@ -221,16 +228,54 @@ function normalizeCategoryIds(categoryIds?: string[]): string[] {
   return [...new Set((categoryIds ?? []).map((id) => id.trim()).filter(Boolean))];
 }
 
-async function resolveProductSlug(name: string, excludeId?: string): Promise<string> {
-  const base = generateSlug(name) || 'product';
+/**
+ * Build the descriptive product slug used by /products/{category}/{slug}:
+ * brand + device model + design name + "skins-wraps", with duplicate words
+ * removed. Examples:
+ *   Apple iPad Air 11-inch / "Ipad 11"    → apple-ipad-air-11-skins-wraps
+ *   Apple iPhone 15 Pro / "Spiderman"     → apple-iphone-15-pro-spiderman-skins-wraps
+ */
+function buildProductSlugBase(
+  name: string,
+  model: { slug: string; name: string; brand: { slug: string; name: string } }
+): string {
+  const tokens: string[] = [];
+  const seen = new Set<string>();
+  const push = (value: string | null | undefined) => {
+    if (!value) return;
+    for (const token of generateSlug(value).split('-')) {
+      if (!token || seen.has(token)) continue;
+      seen.add(token);
+      tokens.push(token);
+    }
+  };
+  push(model.brand.slug || model.brand.name);
+  push(model.slug || model.name);
+  push(name);
+  push('skins');
+  push('wraps');
+  return tokens.join('-') || 'product';
+}
+
+async function resolveProductSlug(name: string, deviceModelId: string, excludeId?: string): Promise<string> {
+  const model = await prisma.deviceModel.findUnique({
+    where: { id: deviceModelId },
+    select: { slug: true, name: true, brand: { select: { slug: true, name: true } } },
+  });
+  if (!model) throw new AppError('Device model not found', 404);
+
+  const base = buildProductSlugBase(name, model);
   let slug = base;
   let suffix = 2;
-  while (
-    await prisma.product.findFirst({
-      where: { slug, ...(excludeId ? { id: { not: excludeId } } : {}) },
+  const collision = () =>
+    prisma.product.findFirst({
+      where: {
+        OR: [{ slug }, { legacySlugs: { has: slug } }],
+        ...(excludeId ? { id: { not: excludeId } } : {}),
+      },
       select: { id: true },
-    })
-  ) {
+    });
+  while (await collision()) {
     slug = `${base}-${suffix++}`;
   }
   return slug;
@@ -266,7 +311,7 @@ export async function createProduct(data: CreateProductInput) {
   const categoryIds = normalizeCategoryIds(data.categoryIds);
   await assertCategoriesExist(categoryIds);
   await assertDeviceModelExists(data.deviceModelId);
-  const slug = await resolveProductSlug(name);
+  const slug = await resolveProductSlug(name, data.deviceModelId);
 
   return prisma.product.create({
     data: {
@@ -293,20 +338,31 @@ export async function createProduct(data: CreateProductInput) {
 }
 
 export async function updateProduct(id: string, data: UpdateProductInput) {
-  await findProductById(id);
+  const existing = await findProductById(id);
   const updateData: Prisma.ProductUpdateInput = {};
 
-  if (data.name !== undefined) {
-    const name = data.name.trim();
-    if (!name) throw new AppError('Product name is required', 400);
-    updateData.name = name;
-    updateData.slug = await resolveProductSlug(name, id);
+  // Rename the slug whenever the design name or device model changes, keeping
+  // the previous slug so old /products/<slug> links still resolve + redirect.
+  if (data.name !== undefined || data.deviceModelId !== undefined) {
+    const nextName = data.name !== undefined ? data.name.trim() : existing.name;
+    if (!nextName) throw new AppError('Product name is required', 400);
+    const nextModelId = data.deviceModelId ?? existing.deviceModelId;
+    if (data.name !== undefined) updateData.name = nextName;
+    if (data.deviceModelId !== undefined) {
+      await assertDeviceModelExists(data.deviceModelId);
+      updateData.deviceModel = { connect: { id: data.deviceModelId } };
+    }
+    const nextSlug = await resolveProductSlug(nextName, nextModelId, id);
+    if (nextSlug !== existing.slug) {
+      updateData.slug = nextSlug;
+      updateData.legacySlugs = {
+        set: [
+          ...new Set([...existing.legacySlugs, existing.slug]),
+        ].filter((s) => s !== nextSlug),
+      };
+    }
   }
   if (data.description !== undefined) updateData.description = data.description;
-  if (data.deviceModelId !== undefined) {
-    await assertDeviceModelExists(data.deviceModelId);
-    updateData.deviceModel = { connect: { id: data.deviceModelId } };
-  }
   if (data.categoryIds !== undefined) {
     const categoryIds = normalizeCategoryIds(data.categoryIds);
     await assertCategoriesExist(categoryIds);
